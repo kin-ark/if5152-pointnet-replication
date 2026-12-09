@@ -2,7 +2,7 @@
 
 IF5152 individual reproducibility project, Track 3D-1. Two classification-only PointNets learn from the same 1,024-point inputs. One has an input alignment network. Both are tested on shuffled, rotated and subsampled versions of all 908 official test objects.
 
-Read [the report](report.pdf) for the findings. The [raw predictions](results/predictions.csv) record every decision. The [summary](results/metrics.csv) reports top-1 accuracy, agreement with clean input and maximum logit drift.
+Read the [four-page paper](report.pdf) or edit its [LaTeX source](report.tex). The [raw predictions](results/predictions.csv) record every decision. The [summary](results/metrics.csv) reports top-1 accuracy, agreement with clean input and maximum logit drift.
 
 ## Reproduce the experiment
 
@@ -36,3 +36,14 @@ If the archive is already extracted under `data/ModelNet10`, omit the download a
 ## Evidence and attribution
 
 [PointNet paper](https://arxiv.org/pdf/1612.00593) · [Authors’ code](https://github.com/charlesq34/pointnet) · [Princeton ModelNet](https://modelnet.cs.princeton.edu/). The course lab supplied the compact encoder design and surface-sampling approach. This implementation adds fixed splits, the alignment ablation, training and paired evaluation. Dataset and checkpoints stay outside Git. The [AI-use audit](results/ai-audit.md) documents assistance and a verified failure.
+
+
+## Build the paper
+
+The PDF uses the standard IEEEtran conference class. With TeX Live (including IEEEtran) and latexmk installed, run the following from the repository root. All three figure assets are included.
+
+```bash
+latexmk -pdf -interaction=nonstopmode -halt-on-error report.tex
+```
+
+To regenerate the paired confusion matrices from the saved predictions, run `python paper/plot_confusions.py` before compiling.

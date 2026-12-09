@@ -1,0 +1,147 @@
+\documentclass[11pt,conference,a4paper]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,booktabs,graphicx,microtype}
+\usepackage{balance}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\SO}{\mathrm{SO}(3)}
+\title{PointNet on ModelNet10\\Input Alignment and Robustness to Rotation}
+\author{\IEEEauthorblockN{IF5152 Deep Learning for Computer Vision}
+\IEEEauthorblockA{Individual reproducibility project, Track 3D-1}}
+\begin{document}
+\maketitle
+\pagestyle{plain}
+\raggedbottom
+\thispagestyle{plain}
+\begin{abstract}
+PointNet classifies unordered point sets by pooling over shared pointwise features. We tested whether its robustness to missing points and the reported benefit of input alignment carry over to a compact classifier on ModelNet10. Two models were trained with identical data and optimization settings. On 908 test objects, clean accuracy was 84.36\% without alignment and 81.94\% with the learned input transform. Removing half the points reduced accuracy by 0.46 and 0.24 percentage points, respectively. Uniform three-dimensional rotation reduced it to 19.82\% and 16.89\%. Under rotation, the aligned model assigned the label \emph{toilet} to 61.2\% of inputs, although toilets accounted for only 11.0\% of the test set. The gradual degradation under point removal agrees with the original PointNet result. The reported clean-accuracy gain from input alignment did not reproduce in this single-seed experiment.
+\end{abstract}
+
+\section{Introduction}
+A chair represented by a point cloud has no distinguished first point. Listing its points in reverse order leaves the shape unchanged. Tilting the chair also preserves the object and all pairwise distances, but changes the coordinates presented to a classifier. PointNet addresses these two properties differently. A symmetric aggregation function makes the network invariant to input order, while a learned transformation estimates an alignment from the training data~\cite{qi}.
+
+This study revisits two measurements from Qi et al.~\cite{qi}. Their Fig.~6 reports a 3.8\% accuracy drop after random removal of half the input points. In their Table~5, adding a $3\times3$ input transform raised ModelNet40 accuracy from 87.1\% to 87.9\%. The often-cited 89.2\% result also includes a separate feature-space transform. We use the input-only comparison to match the components present in our implementation.
+
+The experiment uses all ten ModelNet10 classes and a narrower encoder than the published model. We therefore compare changes in accuracy within each dataset. We also compare the two classifiers on identical test shapes after random yaw and unrestricted rotation. This last comparison tests whether alignment estimated during upright training remains useful when the object's vertical axis changes.
+
+\section{Model and Experimental Protocol}
+\subsection{Pointwise features and input alignment}
+Let $X=\{x_i\}_{i=1}^N$ contain $N$ points in $\mathbb R^3$. For feature channel $j$, PointNet computes
+\begin{equation}
+\begin{aligned}g_j(X)&=\max_{1\le i\le N}h_j\!\left(A(X)x_i\right),\\
+\hat y&=\arg\max_k f_k(g(X)).\end{aligned}
+\label{eq:model}
+\end{equation}
+The shared network $h$ has widths 64, 128, and 128. Each layer consists of a unit-width convolution, batch normalization, and ReLU. The classifier $f$ maps the pooled vector to a 64-unit hidden layer and ten logits, with dropout probability 0.2 during training.
+
+The plain network uses $A(X)=I_3$. In the aligned model, the input T-Net applies pointwise layers of widths 32, 64, and 128. After max pooling, a 64-unit hidden layer predicts nine residual coefficients for the matrix $A(X)$. The residual projection is initialized to zero, giving the identity map at the start of training. The learned matrix is unconstrained and can represent transformations other than rigid rotation.
+
+A permutation preserves the maximum in each channel of the encoder and in the T-Net. It therefore preserves both the estimated alignment and the class logits in Eq.~\eqref{eq:model}. Removing a point can change a maximizing value and, in the aligned model, the estimated matrix itself. Rotation changes the input to every pointwise layer. Equation~\eqref{eq:model} imposes no invariance to this operation.
+
+\subsection{Data and preprocessing}
+ModelNet contains CAD meshes labeled by object category~\cite{wu}. The official ModelNet10 archive contained 3,991 training objects and 908 test objects. A stratified split of the training portion assigned 3,592 meshes to optimization and 399 to validation. All 4,899 meshes passed preprocessing. The split manifest records class labels and relative mesh paths.
+
+We sampled 1,024 XYZ points on each triangulated surface. The probability of selecting a face was proportional to its area. The resulting cloud was centered at its sample mean and scaled to unit maximum radius. The original upright direction was mapped to the $Y$ axis. Sampling used a seed derived from the object path. Consequently, the clean and perturbed inputs for a given object share the same initial surface sample. Normals and color were omitted.
+
+\subsection{Training and model selection}
+The two classifiers used Adam, a fixed learning rate of $10^{-3}$, batch size 32, cross-entropy loss, and 25 epochs. Each training cloud was rotated through a uniformly sampled yaw angle and perturbed with independent Gaussian coordinate noise of standard deviation 0.02 in normalized units. Shared layers had identical initial weights. Separate random generators gave the models the same minibatch order and augmentation draws. Training used one seed (42). For each model we retained the earliest checkpoint attaining the highest validation accuracy.
+
+The original classifier pooled 1,024 feature channels and used a 512/256-unit classification head. Qi et al. halved the learning rate every 20 epochs and reported 3--6 hours to convergence in TensorFlow on a GTX 1080~\cite{qi,code}. Our compact network follows the course encoder and uses a constant learning rate. Table~\ref{tab:train} reports measured training costs on a single RTX 3050 Laptop GPU with PyTorch 2.11.0, CUDA 12.8, and cuDNN 9.19.
+
+\begin{table}[tb]
+\centering\caption{Training and validation. Runtime sums all 25 training and validation epochs. Memory is peak allocated GPU memory.}\label{tab:train}
+\begin{tabular}{lrr}\toprule
+ & Plain & Input T-Net\\\midrule
+Trainable parameters & 34,634 & 54,483\\
+Selected epoch & 24 & 21\\
+Validation accuracy (\%) & 90.48 & 90.48\\
+Runtime (s) & 26.8 & 43.2\\
+Peak memory (MiB) & 181.9 & 238.5\\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Paired evaluation}
+The checkpoints were frozen and dropout disabled. For the permutation test we shuffled all 1,024 rows. In the rotation tests we applied either a uniform angle about $Y$ or a uniform rotation in $\SO$. Normalizing four independent standard normal variates gave a unit quaternion for the latter. The original point count and pairwise distances were preserved up to floating-point precision.
+
+For point removal, we took the first 512, 256, or 128 entries of a random permutation. These subsets were nested, sampled without replacement, and retained the original coordinates. Every perturbed condition used five draws (seeds 101--105) on all 908 objects. Both classifiers received the same draw for each object. We report mean top-1 accuracy and the sample standard deviation across draws. This dispersion describes perturbation variability for the selected checkpoints.
+
+\begin{figure*}[tb]
+\centering\includegraphics[width=0.88\textwidth]{paper/orientation-confusion.pdf}
+\caption{Confusion matrices for the input T-Net, upright (left) and rotated (right). Rows are ground-truth classes and sum to 100\%. The upright panel contains one prediction per object and the rotated panel five. The dark rightmost column of the rotated matrix indicates how often rotated objects from different categories were classified as toilets.}\label{fig:conf}
+\end{figure*}
+
+\section{Results}
+\begin{table}[tb]
+\centering\caption{Published and reproduced classification results. The last row compares the magnitude of the loss at half density. Qi et al. describe this loss as a percentage drop. Our losses are arithmetic differences in accuracy, in pp.}\label{tab:paper}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrr}\toprule
+Measurement & ModelNet40~\cite{qi} & ModelNet10\\\midrule
+Clean accuracy, plain (\%) & 87.1 & 84.36\\
+Clean accuracy, T-Net (\%) & 87.9 & 81.94\\
+Alignment effect (pp) & $+0.8$ & $-2.42$\\
+Loss at 512 points & 3.8\% & 0.46 / 0.24 pp$^a$\\\bottomrule
+\end{tabular}\\[2pt]
+{\footnotesize $^a$Plain / input T-Net, respectively.}
+\end{table}
+\subsection{Input alignment on upright objects}
+Table~\ref{tab:paper} compares the two replication targets. The plain model correctly classified 766 of 908 objects (84.36\%), compared with 744 (81.94\%) for the aligned model. The change associated with input alignment was $-2.42$ percentage points (pp), reversing the published $+0.8$ pp difference on ModelNet40. Both variants attained the same peak validation accuracy (Table~\ref{tab:train}).
+
+The pairing identifies where the net difference of 22 objects arose. Both models were correct on 700 objects and incorrect on 98. The plain model alone was correct on 66, and the aligned model alone on 44. The largest class-specific loss occurred for dressers, where correct predictions fell from 63 to 40 of 86. Dresser-to-nightstand errors rose from 15 to 34. The aligned model correctly classified 95 of 100 toilets, compared with 86 for the plain model. Figure~\ref{fig:conf} gives its full class confusion matrix for upright and rotated inputs.
+
+\subsection{Permutation and point removal}
+All 4,540 shuffles per model preserved the original prediction. The maximum absolute difference between corresponding logits was zero. Checking individual logits matters because aggregate accuracy could remain constant even if different objects changed class.
+
+\begin{figure}[tb]
+\centering\includegraphics[width=\columnwidth]{results/dropout.png}
+\caption{Accuracy after random point removal. The horizontal axis doubles at each tick. Bars show one standard deviation over five draws. The value at 1,024 points is the clean reference.}\label{fig:drop}
+\end{figure}
+
+At 512 points, plain-model accuracy was $83.90\pm0.31\%$ and aligned-model accuracy was $81.70\pm0.09\%$ (Fig.~\ref{fig:drop}). Both decreases were smaller than the random-sampling loss reported by Qi et al. At 128 points, the losses reached 3.33 pp and 5.33 pp, respectively. The shallower loss at 512 points and the steeper loss at 128 points are consistent with redundancy in the sampled surfaces.
+
+With 128 retained points, the aligned model agreed with its own clean label on 86.48\% of inputs. Approximately one in seven predictions changed even though overall accuracy fell by about one in twenty. A prediction change can correct an initial error, introduce an error, or exchange one incorrect class for another. Accuracy combines the first two effects and is insensitive to the third.
+
+\subsection{Dependence on orientation}
+Random yaw changed mean accuracy by less than 0.2 pp for either classifier. Allowing arbitrary rotation reduced accuracy by 64.54 pp for the plain model and 65.04 pp for the aligned model (Table~\ref{tab:rot}). The predicted labels remained sensitive to the vertical axis after input alignment.
+
+\begin{table}[tb]
+\centering\caption{Test accuracy (\%) under rotation. Perturbed values give the mean and standard deviation over five draws.}\label{tab:rot}
+\begin{tabular}{lrr}\toprule
+Orientation & Plain & Input T-Net\\\midrule
+Upright reference & $84.36$ & $81.94$\\
+Random yaw & $84.47\pm0.55$ & $81.76\pm0.75$\\
+Uniform $\SO$ & $19.82\pm1.12$ & $16.89\pm1.00$\\\bottomrule
+\end{tabular}
+\end{table}
+
+
+
+On upright inputs, the aligned classifier predicted \emph{toilet} 115 times, of which 95 were correct. Under unrestricted rotation it made 2,777 such predictions in 4,540 trials. Only 364 corresponded to actual toilets. Toilet recall under rotation was therefore 72.8\%, while precision was 13.1\%. The class appears relatively robust if one considers recall alone; the rightmost column of Fig.~\ref{fig:conf} shows the loss of specificity. The plain classifier exhibited a similar concentration, assigning the same label to 2,245 rotated inputs (49.4\%).
+
+\begin{figure}[tb]
+\centering\includegraphics[width=\columnwidth]{results/example.png}
+\caption{Test bathtub 0107, shown upright and after rotation (seed 101). The input T-Net classified the upright object correctly and the rotated object as a desk. Both inputs contain the same 1,024 points.}\label{fig:example}
+\end{figure}
+
+To localize the loss, we grouped the rotated predictions by the angle between the original and transformed up vectors. For the aligned model, accuracy was 50.31\% within $30^\circ$ of upright (160/318), 13.41\% in the middle band (523/3,900), and 26.09\% within $30^\circ$ of upside down (84/322). Plain-model accuracies were 64.78\%, 15.46\%, and 28.26\%, respectively. The middle band was hardest for both networks. These are post-hoc groups with unequal sizes and repeated observations per object. Figure~\ref{fig:example} shows an individual error under the same intervention.
+
+\balance
+\section{Discussion}
+Halving the density produced a small loss for both variants, consistent with the pooling mechanism: nearby surface samples can produce similar large responses in a feature channel. The experiment did not record which points supplied each maximum. Attributing a particular error to the loss of a particular point would require tracing the pooled features through the classifier.
+
+The negative clean alignment effect applies to this pair of checkpoints. Data order and shared initialization were matched, but adding T-Net also changed parameter count and optimization. The smaller dataset, reduced feature width, and training schedule all differ from the published experiment. A single training seed cannot separate their contributions to the reversal of the clean accuracy difference.
+
+The rotation intervention permits a narrower causal interpretation. Changing orientation alone was sufficient to induce errors while preserving all sampled geometry. Both networks retained accuracy under the family of rotations encountered during training and failed under unrestricted rotation. This supports an orientation-dependent failure in these classifiers. Establishing whether full rotation augmentation would repair it requires a separate matched training experiment.
+
+\section{Conclusion}
+On ModelNet10, the compact PointNet preserved its logits under permutation and lost less than half a percentage point when half the points were removed. Its principal failure was unfamiliar orientation. Input alignment did not recover accuracy under uniform 3D rotation, and 61.2\% of the aligned classifier's rotated predictions fell into a single class.
+
+\section*{AI-use audit}
+Codex assisted with adapting the classifier, implementing paired perturbations, and aggregating predictions. A generated fixed-batch diagnostic initially stopped the experiment prematurely. It required 90\% accuracy on one fixed batch of 32 objects but allowed only 25 optimizer updates. The loss fell from 2.4470 to 0.5767 while evaluation-mode accuracy reached only 62.5\%. An ordinary training epoch provides 113 updates; an epoch on this fixed batch provided just one.
+
+Extending this diagnostic to 100 updates reproduced the first 25 loss and accuracy values exactly, crossed 90\% at update 36, and reached 100\% at update 100. The threshold, seed, batch, and full-data training budgets stayed fixed. Both diagnostic traces accompany the split manifest, epoch logs, and per-object predictions. Reported accuracy means and standard deviations were checked against those predictions.
+
+\begin{thebibliography}{3}
+\bibitem{qi} C. R. Qi, H. Su, K. Mo, and L. J. Guibas, \emph{PointNet: Deep Learning on Point Sets for 3D Classification and Segmentation}. Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR), 2017. \url{https://arxiv.org/abs/1612.00593}.
+\bibitem{wu} Z. Wu, S. Song, A. Khosla, F. Yu, L. Zhang, X. Tang, and J. Xiao, \emph{3D ShapeNets: A Deep Representation for Volumetric Shapes}. Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR), 2015. Dataset: \url{https://modelnet.cs.princeton.edu/}.
+\bibitem{code} C. R. Qi et al., PointNet: official TensorFlow implementation. \url{https://github.com/charlesq34/pointnet}.
+\end{thebibliography}
+\end{document}
