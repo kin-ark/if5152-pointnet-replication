@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 
 
 CLASSES = ("bathtub", "bed", "chair", "desk", "dresser", "monitor", "night_stand", "sofa", "table", "toilet")
+OFFICIAL_SHA256 = "9d8679435fc07d1d26f13009878db164a7aa8ea5e7ea3c8880e42794b7307d51"
 OFFICIAL_COUNTS = ((106, 50), (515, 100), (889, 100), (200, 86), (200, 86),
                    (465, 100), (200, 86), (680, 100), (392, 100), (344, 100))
 
@@ -70,12 +71,16 @@ def sample_cloud(path: Path, seed: int) -> np.ndarray:
 
 
 def extract(root, source):
-    with zipfile.ZipFile(source) as archive:
-        for member in archive.infolist():
-            parts = Path(member.filename).parts
-            if (len(parts) == 4 and parts[0] == "ModelNet10" and parts[1] in CLASSES
-                    and parts[2] in ("train", "test") and parts[3].endswith(".off")):
-                archive.extract(member, root)
+    with source.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != OFFICIAL_SHA256:
+            raise ValueError(f"ModelNet10 archive SHA-256 mismatch: {source}")
+        stream.seek(0)
+        with zipfile.ZipFile(stream) as archive:
+            for member in archive.infolist():
+                parts = Path(member.filename).parts
+                if (len(parts) == 4 and parts[0] == "ModelNet10" and parts[1] in CLASSES
+                        and parts[2] in ("train", "test") and parts[3].endswith(".off")):
+                    archive.extract(member, root)
 
 
 def prepare(root: Path, seed: int, official=False) -> None:

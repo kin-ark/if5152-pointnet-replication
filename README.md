@@ -24,7 +24,7 @@ python -m src.evaluate --root data --checkpoints checkpoints --out results --dev
 python -m src.figures --root data --results results
 ```
 
-If the archive is already extracted under `data/ModelNet10`, omit the download and checksum commands and run the preparation command without `--archive`. The loader checks official file counts per class and split. A malformed mesh is recorded in `results/rejected.csv` and stops preparation.
+If the archive is already extracted under `data/ModelNet10`, omit the download and checksum commands and run the preparation command without `--archive`. With an archive, the loader verifies the official SHA-256 digest before extraction. It checks official file counts per class and split. A malformed mesh is recorded in `results/rejected.csv` and stops preparation.
 
 ## Interpretation
 

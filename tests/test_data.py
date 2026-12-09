@@ -46,3 +46,16 @@ def test_normalized_cloud(tmp_path):
     assert np.isfinite(cloud).all()
     assert np.abs(cloud.mean(0)).max() < 1e-5
     assert abs(np.linalg.norm(cloud, axis=1).max() - 1) < 1e-5
+
+
+def test_modified_archive_is_rejected_before_extraction(tmp_path):
+    import zipfile
+    from src.data import extract
+
+    archive = tmp_path / "changed.zip"
+    root = tmp_path / "output"
+    with zipfile.ZipFile(archive, "w") as stream:
+        stream.writestr("ModelNet10/chair/train/chair_0001.off", MESH)
+    with pytest.raises(ValueError, match="SHA-256"):
+        extract(root, archive)
+    assert not root.exists()
