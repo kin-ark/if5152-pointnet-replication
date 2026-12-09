@@ -1,0 +1,10 @@
+{
+  "variant": "input",
+  "condition": "so3",
+  "seed": "101",
+  "shape_id": "bathtub/test/bathtub_0107.off",
+  "label": "0",
+  "prediction": "3",
+  "clean_prediction": "0",
+  "logit_drift": "6.29627799987793"
+}
